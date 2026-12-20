@@ -8,7 +8,7 @@ import unittest
 from dataclasses import asdict
 from pathlib import Path
 
-from usage_parity import BadResult, COUNTERS, MAX_LINE, differences, records
+from usage_parity import BadResult, COUNTERS, MAX_LINE, UNREPORTED_READ, differences, records
 from vectors import pairs
 
 ROOT = Path(__file__).resolve().parent
@@ -95,6 +95,16 @@ class Inputs(unittest.TestCase):
                 self.assertGreater(start["output_tokens"], 0)
         self.assertNotIn("input_tokens", CASES["messages.carry"].events[-2]["usage"])
         self.assertEqual(CASES["messages.refresh"].events[-2]["usage"]["input_tokens"], 40)
+
+    def test_read_presence_matches_inputs(self):
+        for p in pairs():
+            usage = p.body["usage"]
+            if p.api == "messages":
+                present = "cache_read_input_tokens" in usage
+            else:
+                details = "prompt_tokens_details" if p.api == "chat" else "input_tokens_details"
+                present = "cached_tokens" in usage.get(details, {})
+            self.assertEqual(present, p.id not in UNREPORTED_READ, p.id)
 
 
 class Checker(unittest.TestCase):
@@ -187,6 +197,50 @@ class Checker(unittest.TestCase):
 
 
 class CLI(unittest.TestCase):
+    def test_single_path_has_its_own_coverage_label(self):
+        for path in ("json", "stream"):
+            rows = [{"id": p.id, path: asdict(p.expected)} for p in pairs()]
+            result = run_py("check", "--path", path, "--level", "ttl", data=pack(*rows))
+            self.assertEqual(result.returncode, 0)
+            self.assertIn(f"14 cases ({path} only)".encode(), result.stdout)
+            self.assertNotIn(b"pairs", result.stdout)
+
+    def test_wrong_or_extra_path_is_invalid(self):
+        row = answer(CASES["chat.cached"])
+        self.assertEqual(run_py("check", "--path", "json", data=pack(row)).returncode, 2)
+        del row["stream"]
+        self.assertEqual(run_py("check", "--path", "stream", data=pack(row)).returncode, 2)
+        self.assertEqual(run_py("check", data=pack(row)).returncode, 2)
+
+    def test_single_path_still_requires_all_selected_cases(self):
+        row = {"id": "chat.plain", "json": asdict(CASES["chat.plain"].expected)}
+        result = run_py("check", "--path", "json", "--api", "chat", data=pack(row))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"chat.cached missing json", result.stdout)
+
+    def test_unreported_is_not_an_explicit_zero(self):
+        flags = ("check", "--path", "json", "--api", "chat", "--missing-read", "null")
+        rows = [{"id": p.id, "json": asdict(p.expected)} for p in pairs() if p.api == "chat"]
+        actual = {row["id"]: row["json"] for row in rows}
+        self.assertIn(b"chat.plain read expected=null json=0", run_py(*flags, data=pack(*rows)).stdout)
+        actual["chat.plain"]["read"] = None
+        self.assertEqual(run_py(*flags, data=pack(*rows)).returncode, 0)
+        self.assertEqual(run_py(*flags[:-2], data=pack(*rows)).returncode, 2)
+        actual["chat.zero-cache"]["read"] = None
+        result = run_py(*flags, data=pack(*rows))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"chat.zero-cache read expected=0 json=null", result.stdout)
+
+    def test_null_is_only_accepted_for_read_and_only_if_checked(self):
+        row = answer(CASES["messages.carry"])
+        flags = ("check", "--case", row["id"], "--missing-read", "null")
+        for side in ("json", "stream"):
+            row[side]["read"] = None
+        self.assertEqual(run_py(*flags, data=pack(row)).returncode, 0)
+        self.assertEqual(run_py(*flags, "--level", "totals", data=pack(row)).returncode, 2)
+        row["json"]["write"] = None
+        self.assertEqual(run_py(*flags, data=pack(row)).returncode, 2)
+
     def test_bad_input_is_not_echoed(self):
         for data in (b"private-example", b'{"id":"private-example","json":{},"stream":{}}'):
             result = run_py("check", data=data)

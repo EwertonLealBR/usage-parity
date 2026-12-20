@@ -53,6 +53,20 @@ Aceita inteiros de zero a 2⁵³ − 1. A ordem das linhas é livre. Cada identi
 
 O código de saída **0** indica que as contagens conferem. **1** indica uma divergência ou par ausente. **2** indica resultado malformado, arquivo inacessível ou comando incorreto. Quando o total diverge e a entrada e a saída estão corretas, vale conferir se o cache ou o raciocínio entrou duas vezes na conta.
 
+## Sua aplicação só recebe respostas completas?
+
+Use o mesmo comando `cases` e leia apenas `body`. Com `check --path json`, retorne somente `id` e `json`. Se a aplicação só recebe transmissões, use `check --path stream` e retorne apenas `id` e `stream`. O verificador rejeita os lados extras e identifica no resultado qual caminho foi testado. Por padrão, continua exigindo os dois.
+
+Se as métricas distinguem um valor ausente de um zero medido, acrescente `--missing-read null` no nível `cache` ou `ttl`. A chave `read` continua obrigatória. Retorne `null` em `chat.plain`, `messages.carry` e `messages.unsplit`. Retorne 0 em `chat.zero-cache`. A opção afeta apenas a leitura de cache.
+
+Para experimentar, salve as três linhas abaixo em `chat.jsonl` e rode `python -B usage_parity.py check chat.jsonl --api chat --path json --missing-read null`. Trocar o primeiro null por zero deve fazer o teste falhar.
+
+```jsonl
+{"id":"chat.plain","json":{"input":23,"output":5,"total":28,"read":null,"write":0}}
+{"id":"chat.cached","json":{"input":12288,"output":27,"total":12315,"read":8192,"write":0}}
+{"id":"chat.zero-cache","json":{"input":19,"output":2,"total":21,"read":0,"write":0}}
+```
+
 ## Limites
 
 Os exemplos têm os campos necessários para verificar a leitura e a soma dos contadores. Alguns campos de uma resposta completa foram omitidos, então um SDK com validação rígida pode rejeitá-los. Os números são simulados e independentes do texto curto usado no exemplo. O projeto não calcula preços, acessa provedores ou lê históricos. O verificador recebe os resultados e não executa o seu código.

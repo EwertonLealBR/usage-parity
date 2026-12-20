@@ -53,6 +53,20 @@ Counters are nonnegative integers up to 2⁵³ − 1. Record order is free. Each
 
 Exit status **0** means all selected counters matched. **1** means a mismatch or missing pair. **2** means malformed results, unreadable file or command usage error. A wrong total with matching inputs and outputs often means a cache or reasoning count got added twice.
 
+## Does your adapter only handle JSON?
+
+Keep the default `cases` command and read just `body`. Use `check --path json` and return only `id` and `json`. For streaming-only code, use `check --path stream` and return only `id` and `stream`. The checker rejects extra paths and labels the narrower coverage. The default still requires both.
+
+If your metrics distinguish “unreported” from a measured zero, add `--missing-read null` at level `cache` or `ttl`. The `read` key is still required. Return `null` for `chat.plain`, `messages.carry` and `messages.unsplit`. Return 0 for `chat.zero-cache`. This option changes only the cache-read field.
+
+For example, save the following three lines as `chat.jsonl` and run `python -B usage_parity.py check chat.jsonl --api chat --path json --missing-read null`. Changing the first null to zero should fail.
+
+```jsonl
+{"id":"chat.plain","json":{"input":23,"output":5,"total":28,"read":null,"write":0}}
+{"id":"chat.cached","json":{"input":12288,"output":27,"total":12315,"read":8192,"write":0}}
+{"id":"chat.zero-cache","json":{"input":19,"output":2,"total":21,"read":0,"write":0}}
+```
+
 ## Scope
 
 These minimal bodies and event streams exercise usage extraction and aggregation. They omit unrelated fields and are unsuitable for strict validation of full SDK responses. Token values are synthetic, independent of the short sample text. No model pricing, live requests, session-log parsing or customer traces. The checker reads results and never executes the adapter.

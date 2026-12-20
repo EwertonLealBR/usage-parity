@@ -12,6 +12,8 @@ from vectors import pairs
 
 LEVELS = {"totals": 3, "cache": 5, "ttl": 6}
 APIS = ("chat", "responses", "messages")
+PATHS = {"both": ("json", "stream"), "json": ("json",), "stream": ("stream",)}
+UNREPORTED_READ = {"chat.plain", "messages.carry", "messages.unsplit"}
 COUNTERS = ("input", "output", "total", "read", "write", "by_ttl")
 MAX_LINE = 16_384
 MAX_COUNT = (1 << 53) - 1  # interoperable integer range for JS adapters
@@ -48,7 +50,7 @@ def count(value):
     return type(value) is int and 0 <= value <= MAX_COUNT
 
 
-def shape(value, api):
+def shape(value, api, missing_read):
     if not isinstance(value, dict) or value.keys() - set(COUNTERS):
         raise BadResult("expected a counter object with known fields")
     for key, number in value.items():
@@ -59,11 +61,13 @@ def shape(value, api):
             if (not isinstance(number, dict) or api not in allowed
                     or number.keys() != allowed[api] or not all(map(count, number.values()))):
                 raise BadResult("invalid by_ttl breakdown")
+        elif key == "read" and number is None and missing_read == "null":
+            continue
         elif not count(number):
             raise BadResult("expected non-negative safe integers")
 
 
-def records(stream, selected):
+def records(stream, selected, path="both", missing_read="zero"):
     found = {}
     number = 0
     while line := stream.readline(MAX_LINE + 1):
@@ -72,15 +76,15 @@ def records(stream, selected):
             if len(line) > MAX_LINE:
                 raise BadResult("line exceeds 16384 bytes")
             obj = decode(line)
-            if not isinstance(obj, dict) or obj.keys() != {"id", "json", "stream"}:
-                raise BadResult("expected id, json and stream")
+            if not isinstance(obj, dict) or obj.keys() != {"id", *PATHS[path]}:
+                raise BadResult("expected id and " + " and ".join(PATHS[path]))
             key = obj["id"]
             if type(key) is not str or key not in selected:
                 raise BadResult("unknown or unselected case")
             if key in found:
                 raise BadResult("duplicate case")
-            for side in ("json", "stream"):
-                shape(obj[side], selected[key].api)
+            for side in PATHS[path]:
+                shape(obj[side], selected[key].api, missing_read)
             found[key] = obj
         except BadResult as e:
             raise BadResult(f"line {number}: {e}") from None
@@ -91,15 +95,17 @@ def render(value):
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
-def differences(selected, actual, level):
+def differences(selected, actual, level, path="both", missing_read="zero"):
     fields = COUNTERS[:LEVELS[level]]
     for key, pair in selected.items():
         if key not in actual:
-            yield f"{key} missing pair"
+            yield f"{key} missing " + ("pair" if path == "both" else path)
             continue
         expected = asdict(pair.expected)
+        if missing_read == "null" and key in UNREPORTED_READ:
+            expected["read"] = None
+        sides = {s: actual[key][s] for s in PATHS[path]}
         for field in fields:
-            sides = {s: actual[key][s] for s in ("json", "stream")}
             mismatches = []
             for side, data in sides.items():
                 if field not in data:
@@ -122,6 +128,10 @@ def main(argv=None):
     check = commands.add_parser("check", help="compare reported counters", allow_abbrev=False)
     check.add_argument("results", nargs="?", default="-", help="JSON Lines file (default stdin)")
     check.add_argument("--level", choices=LEVELS, default="cache")
+    check.add_argument("--path", choices=PATHS, default="both",
+                       help="require only the named result path (default both)")
+    check.add_argument("--missing-read", choices=("zero", "null"), default="zero",
+                       help="expected read when the API omits the cache read counter")
     for sub in (emit, check):
         scope = sub.add_mutually_exclusive_group()
         scope.add_argument("--api", choices=APIS)
@@ -132,24 +142,32 @@ def main(argv=None):
         for pair in selected.values():
             print(render(pair.export()))
         return 0
+    if args.level == "totals" and args.missing_read == "null":
+        parser.error("--missing-read null requires --level cache or ttl")
     try:
         source = nullcontext(sys.stdin.buffer) if args.results == "-" else open(args.results, "rb")
         with source as stream:
-            actual = records(stream, selected)
+            actual = records(stream, selected, args.path, args.missing_read)
     except BadResult as e:
         print(f"ERROR {e}", file=sys.stderr)
         return 2
     except OSError:
         print("ERROR cannot read results", file=sys.stderr)
         return 2
-    issues = list(differences(selected, actual, args.level))
+    issues = list(differences(selected, actual, args.level, args.path, args.missing_read))
     for issue in issues:
         print(f"FAIL {issue}")
     if issues:
         return 1
-    count_pairs = len(selected)
-    label = "pair" if count_pairs == 1 else "pairs"
-    print(f"PASS {count_pairs} {label} ({2 * count_pairs} paths), level={args.level}")
+    n = len(selected)
+    if args.path == "both":
+        label = "pair" if n == 1 else "pairs"
+        scope = f"{n} {label} ({2 * n} paths)"
+    else:
+        label = "case" if n == 1 else "cases"
+        scope = f"{n} {label} ({args.path} only)"
+    policy = ", missing-read=null" if args.missing_read == "null" else ""
+    print(f"PASS {scope}, level={args.level}{policy}")
     return 0
 
 
