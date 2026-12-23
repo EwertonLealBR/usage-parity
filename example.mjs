@@ -10,6 +10,14 @@ if (flags.length > 1 || (flags.length && !sumSnapshots)) {
 }
 
 function counters(api, usage) {
+  if (api === "gemini") {
+    const input = (usage.promptTokenCount ?? 0) + (usage.toolUsePromptTokenCount ?? 0);
+    const output = (usage.candidatesTokenCount ?? 0) + (usage.thoughtsTokenCount ?? 0);
+    return {
+      input, output, total: usage.totalTokenCount ?? input + output,
+      read: usage.cachedContentTokenCount ?? 0, write: 0, by_ttl: null,
+    };
+  }
   const { input_tokens, output_tokens } = usage;
   if (api === "messages") {
     const read = usage.cache_read_input_tokens ?? 0;
@@ -36,7 +44,7 @@ function counters(api, usage) {
 }
 
 function readBody(api, body) {
-  return counters(api, body.usage);
+  return counters(api, api === "gemini" ? body.usageMetadata : body.usage);
 }
 
 function readStream(api, sse) {
@@ -45,6 +53,13 @@ function readStream(api, sse) {
   for (const line of sse.split("\n")) {
     if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
     const event = JSON.parse(line.slice(6));
+    if (api === "gemini" && event.usageMetadata) {
+      const next = event.usageMetadata;
+      const changed = ["promptTokenCount", "toolUsePromptTokenCount", "candidatesTokenCount", "thoughtsTokenCount"]
+        .some(key => next[key] != null && next[key] !== usage?.[key]);
+      usage = { ...usage, ...next };
+      if (changed && next.totalTokenCount == null) delete usage.totalTokenCount;
+    }
     if (api === "chat" && event.usage) usage = event.usage;
     if (api === "responses" && ["response.completed", "response.incomplete"].includes(event.type)) {
       usage = event.response.usage;

@@ -21,7 +21,7 @@ FAIL messages.carry output expected=171 stream=174
 FAIL messages.carry total expected=188 stream=191
 ```
 
-Run the corrected adapter across all three APIs, including cache write lifetimes.
+Run the corrected adapter across the three default APIs, including cache write lifetimes.
 
 ```sh
 python -B usage_parity.py cases | node example.mjs | python -B usage_parity.py check --level ttl
@@ -31,9 +31,19 @@ python -B usage_parity.py cases | node example.mjs | python -B usage_parity.py c
 PASS 14 pairs (28 paths), level=ttl
 ```
 
+## Check Gemini separately
+
+A response with 4 prompt tokens, 3 candidate tokens and 2 thoughts should total 9. Can your metrics still recover that total when the last update omits the prompt? Run these three [Gemini cases](CASES.md#gemini) explicitly. The default set stays at 14 pairs.
+
+```sh
+python -B usage_parity.py cases --api gemini | node example.mjs | python -B usage_parity.py check --api gemini --level ttl
+```
+
+Expect `PASS 3 pairs (6 paths), level=ttl`. For just the partial update case, use `--case gemini.partial` on both ends. The suite counts thoughts as output and tool prompts as input. With `--missing-read null`, report a null read for `gemini.partial` and zero for `gemini.thoughts`.
+
 ## Try your code
 
-1. Pick an API. Run `python -B usage_parity.py cases --api messages`. Other choices are `chat` and `responses`. Each JSON line has an `id`, an `api`, a parsed `body` and an `sse` string. Encode the string as UTF-8 if your reader expects bytes.
+1. Pick an API. Run `python -B usage_parity.py cases --api messages`. Other choices are `chat`, `responses` and `gemini`. Each JSON line has an `id`, an `api`, a parsed `body` and an `sse` string. Encode the string as UTF-8 if your reader expects bytes.
 2. In a copy of [example.mjs](example.mjs), replace `readBody` and `readStream` with your two measurement paths. Or write a JSON Lines filter in your own language. Reset state between calls. Report the numbers your application actually records, including its total.
 3. Pipe the results into `python -B usage_parity.py check --api messages`, or save them and run `python -B usage_parity.py check results.jsonl --api messages`. Use the same selection on both ends.
 

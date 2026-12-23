@@ -266,9 +266,45 @@ class CLI(unittest.TestCase):
         data = pack(answer(CASES["chat.plain"]))
         self.assertEqual(run_py("check", "--api", "messages", data=data).returncode, 2)
 
+    def test_gemini_is_opt_in_and_uses_data_only(self):
+        default = [json.loads(line)["id"] for line in run_py("cases").stdout.splitlines()]
+        self.assertEqual(default, list(CASES))
+        emitted = run_py("cases", "--api", "gemini")
+        self.assertEqual(emitted.returncode, 0, emitted.stderr)
+        rows = [json.loads(line) for line in emitted.stdout.splitlines()]
+        self.assertEqual([r["id"] for r in rows], ["gemini.thoughts", "gemini.tools", "gemini.partial"])
+        for row in rows:
+            self.assertEqual(set(row), {"id", "api", "body", "sse"})
+            self.assertEqual(row["api"], "gemini")
+            self.assertTrue(row["sse"].endswith("\n\n"))
+            for event in row["sse"].split("\n\n")[:-1]:
+                self.assertTrue(event.startswith("data: "))
+                self.assertIn("usageMetadata", json.loads(event[6:]))
+        self.assertEqual(json.loads(run_py("cases", "--case", "gemini.partial").stdout), rows[-1])
+
+    def test_gemini_lost_prompt_and_stale_total(self):
+        flags = ("check", "--case", "gemini.partial", "--path", "stream", "--missing-read", "null")
+        counts = dict(input=4, output=5, total=9, read=None, write=0)
+        row = {"id": "gemini.partial", "stream": counts}
+        self.assertEqual(run_py(*flags, data=pack(row)).returncode, 0)
+        counts.update(input=0, total=5)
+        result = run_py(*flags, data=pack(row))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(b"input expected=4 stream=0", result.stdout)
+        self.assertIn(b"total expected=9 stream=5", result.stdout)
+
+    def test_gemini_explicit_zero_is_not_a_missing_read(self):
+        flags = ("check", "--case", "gemini.thoughts", "--path", "json", "--missing-read", "null")
+        counts = dict(input=4, output=5, total=9, read=0, write=0)
+        row = {"id": "gemini.thoughts", "json": counts}
+        self.assertEqual(run_py(*flags, data=pack(row)).returncode, 0)
+        counts["read"] = None
+        self.assertEqual(run_py(*flags, data=pack(row)).returncode, 1)
+
     @unittest.skipUnless(shutil.which("node"), "Node needed for the optional example")
     def test_js_example(self):
-        for scope in ([], ["--api", "messages"], ["--api", "responses"], ["--api", "chat"]):
+        for scope in ([], ["--api", "messages"], ["--api", "responses"], ["--api", "chat"],
+                      ["--api", "gemini"]):
             emitted = run_py("cases", *scope)
             self.assertEqual(emitted.returncode, 0)
             sample = subprocess.run(["node", "example.mjs"], input=emitted.stdout, cwd=ROOT,

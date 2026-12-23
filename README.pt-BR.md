@@ -21,7 +21,7 @@ FAIL messages.carry output expected=171 stream=174
 FAIL messages.carry total expected=188 stream=191
 ```
 
-Agora rode o exemplo corrigido com as três APIs, incluindo a separação das gravações por tempo de duração no cache.
+Agora rode o exemplo corrigido com as três APIs padrão, incluindo a separação das gravações por tempo de duração no cache.
 
 ```sh
 python -B usage_parity.py cases | node example.mjs | python -B usage_parity.py check --level ttl
@@ -31,9 +31,19 @@ python -B usage_parity.py cases | node example.mjs | python -B usage_parity.py c
 PASS 14 pairs (28 paths), level=ttl
 ```
 
+## Teste o Gemini à parte
+
+Uma resposta com 4 tokens no pedido, 3 na resposta visível e 2 de raciocínio deve totalizar 9. Sua aplicação mantém esse total se a última atualização omitir a entrada? Para conferir, selecione os três [casos do Gemini](CASES.md#gemini). A seleção padrão continua com 14 pares.
+
+```sh
+python -B usage_parity.py cases --api gemini | node example.mjs | python -B usage_parity.py check --api gemini --level ttl
+```
+
+O resultado esperado é `PASS 3 pairs (6 paths), level=ttl`. Para isolar as atualizações parciais, use `--case gemini.partial` nas duas pontas. O teste inclui o raciocínio na saída e os resultados das ferramentas na entrada. Com `--missing-read null`, informe leitura nula em `gemini.partial` e zero em `gemini.thoughts`.
+
 ## Teste a sua aplicação
 
-1. Escolha uma API. Execute `python -B usage_parity.py cases --api messages`. As outras opções são `chat` e `responses`. Cada linha JSON contém `id`, `api`, um objeto `body` e o texto `sse`. Se o leitor espera bytes, codifique o texto em UTF-8.
+1. Escolha uma API. Execute `python -B usage_parity.py cases --api messages`. As outras opções são `chat`, `responses` e `gemini`. Cada linha JSON contém `id`, `api`, um objeto `body` e o texto `sse`. Se o leitor espera bytes, codifique o texto em UTF-8.
 2. Em uma cópia de [example.mjs](example.mjs), substitua `readBody` e `readStream` pelas funções que medem o consumo na sua aplicação. Também dá para usar outra linguagem que leia e escreva um JSON por linha. Zere o estado entre chamadas. Retorne os números registrados pela aplicação, inclusive o total.
 3. Encaminhe a saída para `python -B usage_parity.py check --api messages` ou salve em um arquivo e rode `python -B usage_parity.py check results.jsonl --api messages`. Use a mesma seleção nas duas pontas.
 

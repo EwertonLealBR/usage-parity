@@ -7,13 +7,13 @@ import sys
 from contextlib import nullcontext
 from dataclasses import asdict
 
-from vectors import pairs
+from vectors import gemini_pairs, pairs
 
 
 LEVELS = {"totals": 3, "cache": 5, "ttl": 6}
-APIS = ("chat", "responses", "messages")
+APIS = ("chat", "responses", "messages", "gemini")
 PATHS = {"both": ("json", "stream"), "json": ("json",), "stream": ("stream",)}
-UNREPORTED_READ = {"chat.plain", "messages.carry", "messages.unsplit"}
+UNREPORTED_READ = {"chat.plain", "messages.carry", "messages.unsplit", "gemini.partial"}
 COUNTERS = ("input", "output", "total", "read", "write", "by_ttl")
 MAX_LINE = 16_384
 MAX_COUNT = (1 << 53) - 1  # interoperable integer range for JS adapters
@@ -117,7 +117,9 @@ def differences(selected, actual, level, path="both", missing_read="zero"):
 
 
 def select(args):
-    return {p.id: p for p in pairs()
+    # Keep the unfiltered contract stable for adapters that only support the original APIs.
+    available = (*pairs(), *gemini_pairs()) if args.api or args.case else pairs()
+    return {p.id: p for p in available
             if (not args.api or p.api == args.api) and (not args.case or p.id == args.case)}
 
 
@@ -134,8 +136,8 @@ def main(argv=None):
                        help="expected read when the API omits the cache read counter")
     for sub in (emit, check):
         scope = sub.add_mutually_exclusive_group()
-        scope.add_argument("--api", choices=APIS)
-        scope.add_argument("--case", choices=[p.id for p in pairs()])
+        scope.add_argument("--api", choices=APIS, help="select one API (Gemini requires explicit selection)")
+        scope.add_argument("--case", choices=[p.id for p in (*pairs(), *gemini_pairs())])
     args = parser.parse_args(argv)
     selected = select(args)
     if args.command == "cases":

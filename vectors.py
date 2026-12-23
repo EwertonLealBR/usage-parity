@@ -29,7 +29,7 @@ class Pair:
     def export(self):
         lines = []
         for event in self.events:
-            if self.api != "chat":
+            if self.api in ("responses", "messages"):
                 lines.append("event: " + event["type"])
             data = json.dumps(event, ensure_ascii=False, separators=(",", ":"))
             lines.extend(("data: " + data, ""))
@@ -85,6 +85,25 @@ def messages(name, usage, start, delta, expected):
          "usage": delta},
         {"type": "message_stop"},
     ), expected)
+
+
+def gemini_pairs():
+    """Opt-in GenerateContent usage. The partial snapshots simulate an adapter boundary."""
+    thoughts = {"usageMetadata": {
+        "promptTokenCount": 4, "cachedContentTokenCount": 0, "candidatesTokenCount": 3,
+        "thoughtsTokenCount": 2, "totalTokenCount": 9,
+    }}
+    yield Pair("gemini.thoughts", thoughts, (thoughts,), Expected(4, 5, 9, 0, 0))
+    tools = {"usageMetadata": {
+        "promptTokenCount": 8192, "cachedContentTokenCount": 4096, "toolUsePromptTokenCount": 5,
+        "candidatesTokenCount": 4, "thoughtsTokenCount": 3, "totalTokenCount": 8204,
+    }}
+    yield Pair("gemini.tools", tools, (tools,), Expected(8197, 7, 8204, 4096, 0))
+    final = {"usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 3,
+                               "thoughtsTokenCount": 2, "totalTokenCount": 9}}
+    first = {"usageMetadata": {"promptTokenCount": 4, "candidatesTokenCount": 1, "totalTokenCount": 5}}
+    update = {"usageMetadata": {"candidatesTokenCount": 3, "thoughtsTokenCount": 2}}
+    yield Pair("gemini.partial", final, (first, update, update), Expected(4, 5, 9, 0, 0))
 
 
 def pairs():
