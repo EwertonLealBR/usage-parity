@@ -19,6 +19,18 @@ Each case is a minimal JSON body and an SSE string representing the same usage. 
 | messages.refresh | 4136 | 23 | 4159 | 4096 | 0 | Ordinary input changes from 34 to 40 |
 | messages.unsplit | 8200 | 4 | 8204 | 0 | 8192 | Last event carries only output usage |
 
+## Gemini
+
+| Case | Input | Output | Total | Read | Write | What to watch |
+|---|---:|---:|---:|---:|---:|---|
+| gemini.thoughts | 4 | 5 | 9 | 0 | 0 | 3 candidate tokens plus 2 thoughts, explicit zero reads |
+| gemini.tools | 8197 | 7 | 8204 | 4096 | 0 | 8192 prompt tokens already include cache reads. Add 5 tool input tokens once |
+| gemini.partial | 4 | 5 | 9 | 0 | 0 | First total is 5. Two identical updates omit the prompt and total |
+
+[GenerateContent usage metadata](https://ai.google.dev/api/generate-content#UsageMetadata) separates tool input and thoughts. For this suite, add tool input to the prompt and thoughts to candidate output. A gateway that exposes only candidate tokens as completions needs a separate thought count to reproduce this normalized output. Read the reported total independently when present. The examples have no write breakdown (`by_ttl` is null).
+
+The partial sequence is a synthetic adapter stress test inspired by [Free Model Aggregator #13](https://github.com/AryanPatelx/free-model-aggregator/issues/13). It makes no claim about the order of live provider events. Keep fields omitted by later snapshots. When a component changes without a fresh total, recompute from the four components. With `--missing-read null`, only `gemini.partial` in this group requires `read: null`.
+
 ## What each API actually reports
 
 **Chat Completions.** These examples assume [include_usage](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create/). The final usage chunk has empty choices. Don't return at the first finish reason. The cached portion is inside the prompt count. [Reasoning tokens](https://developers.openai.com/api/docs/guides/reasoning) already contribute to output.
